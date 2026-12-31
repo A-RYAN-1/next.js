@@ -568,7 +568,6 @@ pub struct ClientChunkingContextOptions {
     pub scope_hoisting: Vc<bool>,
     pub nested_async_chunking: Vc<bool>,
     pub shared_runtime: Vc<bool>,
-    pub external_browser_runtime: Vc<bool>,
     pub support_module_federation: Vc<bool>,
     pub per_page_module_graph: Vc<bool>,
     pub lazy_dynamic_imports: Vc<bool>,
@@ -624,7 +623,6 @@ pub async fn get_client_chunking_context(
         scope_hoisting,
         nested_async_chunking,
         shared_runtime,
-        external_browser_runtime,
         support_module_federation,
         per_page_module_graph,
         lazy_dynamic_imports,
@@ -740,8 +738,10 @@ pub async fn get_client_chunking_context(
             .chunk_content_hashing(ContentHashing::Direct { length: 13 })
             .module_merging(*scope_hoisting.await?)
             .shared_runtime(*shared_runtime.await?)
+            // With a shared runtime the HTML carries each route's bootstrap params. Pages Router
+            // always sends them as data, App Router when `externalBrowserRuntime` is enabled.
             .bootstrap_metadata_attribute(
-                (*external_browser_runtime.await?).then(|| rcstr!("data-next-turbopack")),
+                (*shared_runtime.await?).then(|| rcstr!("data-next-turbopack")),
             );
     }
 

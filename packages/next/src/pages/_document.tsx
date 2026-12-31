@@ -12,10 +12,7 @@ import type {
 import type { ScriptProps } from '../client/script'
 import type { NextFontManifest } from '../build/webpack/plugins/next-font-manifest-plugin'
 
-import {
-  getPageFiles,
-  getTurbopackChunkGroupBootstrap,
-} from '../server/get-page-files'
+import { getPageFiles } from '../server/get-page-files'
 import type { BuildManifest } from '../server/get-page-files'
 import { htmlEscapeJsonString } from '../shared/lib/htmlescape'
 import isError from '../lib/is-error'
@@ -131,31 +128,26 @@ function getDynamicChunks(
   })
 }
 
-// Builds one inline <script> seeding the runtime queue with the shared (`/_app`) and
-// current route's bootstrap params, before the shared runtime chunk drains it.
-function getInlineBootstrapScript(context: HtmlProps, props: OriginProps) {
-  const { buildManifest, __NEXT_DATA__, crossOrigin } = context
-  // Only Turbopack production builds populate these; nothing to inline otherwise.
-  if (
-    !buildManifest.pagesChunkGroupBootstrapParams ||
-    !buildManifest.chunkLoadingGlobal
-  ) {
-    return null
-  }
-  const bootstrap = getTurbopackChunkGroupBootstrap(
-    buildManifest.pagesChunkGroupBootstrapParams,
-    buildManifest.chunkLoadingGlobal,
-    ['/_app', __NEXT_DATA__.page]
-  )
-  if (!bootstrap) return null
+// Carries the shared (`/_app`) and current route's Turbopack bootstrap params as
+// data, which the shared runtime chunk reads. An inline <script> here would be
+// blocked by a Content Security Policy without 'unsafe-inline' or a nonce.
+function getTurbopackBootstrapTemplate({
+  buildManifest,
+  __NEXT_DATA__,
+}: HtmlProps) {
+  // Only Turbopack production builds with a shared runtime populate these.
+  const paramsByPage = buildManifest.pagesChunkGroupBootstrapParams
+  if (!paramsByPage) return null
 
-  const html = htmlEscapeJsonString(bootstrap)
+  const params = ['/_app', __NEXT_DATA__.page]
+    .map((page) => paramsByPage[page])
+    .filter(Boolean)
+  if (params.length === 0) return null
+
   return (
-    <script
+    <template
       key="turbopack-bootstrap"
-      nonce={props.nonce}
-      crossOrigin={props.crossOrigin || crossOrigin}
-      dangerouslySetInnerHTML={{ __html: html }}
+      data-next-turbopack={JSON.stringify(params)}
     />
   )
 }
@@ -198,9 +190,8 @@ function getScripts(
     )
   })
 
-  // Emit the bootstrap before the chunk <script>s so the queue exists first.
-  const bootstrapScript = getInlineBootstrapScript(context, props)
-  return bootstrapScript ? [bootstrapScript, ...scripts] : scripts
+  const bootstrap = getTurbopackBootstrapTemplate(context)
+  return bootstrap ? [bootstrap, ...scripts] : scripts
 }
 
 function getPreNextWorkerScripts(context: HtmlProps, props: OriginProps) {
